@@ -6,10 +6,18 @@
 <title>برنامج تكرار المحفوظ</title>
 <meta name="description" content="برنامج لتكرار محفوظ القرآن الكريم: ٥ مرات نظري و٥ مرات من المحفوظ بالتناوب حتى ٤٠ مرة، مع تتبع صوتي كلمة كلمة.">
 <link rel="preconnect" href="https://api.alquran.cloud">
+<link rel="preconnect" href="https://verses.quran.foundation" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
 <style>
+  /* خط مصحف المدينة المنورة — مجمع الملك فهد لطباعة المصحف الشريف، رواية حفص */
+  @font-face{
+    font-family:"KFGQPC Uthmanic Script HAFS";
+    src:url("https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2") format("woff2"),
+        url("https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf") format("truetype");
+    font-weight:400; font-style:normal; font-display:swap;
+  }
   :root{
     --bg:#f7f5ef; --card:#ffffff; --ink:#26312a; --muted:#6d7a70;
     --green:#1e7a4f; --green-dark:#145c3a; --blue:#1a7fd4; --red:#d92d20;
@@ -55,10 +63,38 @@
   .pill.phase-memory{background:#fdf3e0; border-color:#f0ddae; color:#8a6100}
   .progress{height:10px; background:#ece3cf; border-radius:999px; overflow:hidden; margin:4px 2px 2px}
   .progress > div{height:100%; width:0; background:var(--green); border-radius:999px}
+  /* إطار صفحة مصحف المدينة */
+  .mushaf-frame{
+    position:relative; margin-top:10px; padding:20px 18px 12px;
+    background:linear-gradient(#fffef8,#fdf8ea);
+    border:2px solid #b9975b; outline:1px solid #d9c48f; outline-offset:-8px;
+    border-radius:10px;
+  }
+  .mushaf-frame::before,.mushaf-frame::after{
+    content:"❁"; position:absolute; color:#b9975b; font-size:19px; line-height:1;
+    background:#fffdf4; padding:0 3px;
+  }
+  .mushaf-frame::before{top:-10px; inset-inline-start:14px}
+  .mushaf-frame::after{bottom:-10px; inset-inline-end:14px}
+  .surah-banner{
+    text-align:center; margin:0 10px 10px; padding:3px 10px;
+    font-family:"KFGQPC Uthmanic Script HAFS","Amiri Quran","Traditional Arabic",serif;
+    font-size:clamp(23px,5.6vw,30px); line-height:1.7; color:var(--green-dark);
+    background:linear-gradient(90deg,transparent,#efe3c2 22%,#efe3c2 78%,transparent);
+    border-block:1px solid #d9c48f; border-radius:999px;
+  }
+  #basmala{
+    display:none; text-align:center; margin-bottom:6px;
+    font-family:"KFGQPC Uthmanic Script HAFS","Amiri Quran","Traditional Arabic",serif;
+    font-size:clamp(26px,6.2vw,38px); line-height:1.9; color:var(--ink);
+  }
+  .page-number{
+    text-align:center; margin-top:8px; color:#8a6d2f; font-size:16px; min-height:24px;
+  }
   #mushaf{
-    font-family:"Amiri Quran","Amiri","Traditional Arabic",serif;
-    font-size:clamp(27px,6.4vw,40px); line-height:2.25; text-align:justify;
-    padding:10px 6px; min-height:180px;
+    font-family:"KFGQPC Uthmanic Script HAFS","Amiri Quran","Amiri","Traditional Arabic",serif;
+    font-size:clamp(28px,6.6vw,42px); line-height:2.15; text-align:justify;
+    text-justify:inter-word; padding:4px 2px; min-height:180px;
   }
   #mushaf .w{border-radius:6px; padding:0 1px}
   #mushaf .w.done{color:#3d4a40}
@@ -71,7 +107,15 @@
     background:rgba(217,45,32,.20); border-bottom:3px solid var(--red);
   }
   #mushaf .w.hint{background:rgba(245,179,1,.35); color:#6b4e00; font-weight:700}
-  #mushaf .ayah-mark{color:var(--green-dark); font-size:.72em; margin:0 2px; white-space:nowrap}
+  /* علامة نهاية آية دائرية مزخرفة برقم الآية كما في مصحف المدينة */
+  #mushaf .ayah-mark{
+    display:inline-flex; align-items:center; justify-content:center;
+    min-width:1.45em; height:1.45em; padding:0 .18em; margin:0 .14em;
+    border:1.5px solid #b9975b; border-radius:999px; background:#fdf3d7;
+    color:#7a5c14; font-family:"Amiri","Traditional Arabic",serif;
+    font-size:.5em; font-weight:700; line-height:1; vertical-align:middle;
+    white-space:nowrap; user-select:none;
+  }
   #status{text-align:center; font-size:16px; color:var(--muted); min-height:26px; margin:2px 0 8px}
   #status.error{color:var(--red)}
   #loadError{ display:none; text-align:center; color:var(--red); font-size:16px; padding:8px 0 2px; }
@@ -202,7 +246,12 @@
       </div>
     </div>
     <div class="progress" aria-hidden="true"><div id="progressBar"></div></div>
-    <div id="mushaf">جارٍ تحميل المقطع…</div>
+    <div class="mushaf-frame">
+      <div class="surah-banner" id="surahBanner">۞ سورة الإنسان ۞</div>
+      <div id="basmala">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>
+      <div id="mushaf">جارٍ تحميل المقطع…</div>
+      <div class="page-number" id="pageNumber"></div>
+    </div>
     <div id="status" role="status"></div>
   </section>
 
@@ -212,7 +261,7 @@
     <div class="empty" id="logEmpty">لا توجد جلسات محفوظة بعد.</div>
   </section>
 
-  <footer>نص القرآن العثماني من AlQuran Cloud. التسميع الصوتي يعمل في متصفح كروم.</footer>
+  <footer>الرسم والخط على مصحف المدينة المنورة (مجمع الملك فهد لطباعة المصحف الشريف، رواية حفص)، ونص الآيات من AlQuran Cloud. التسميع الصوتي يعمل في متصفح كروم.</footer>
 </main>
 
 <div class="bottom-bar">
@@ -396,6 +445,7 @@ const els = {
   progress: $("progressBar"), mic: $("micBtn"), hint: $("hintBtn"),
   restart: $("restartBtn"), finish: $("finishBtn"), banner: $("finishedBanner"),
   passageTitle: $("passageTitle"), passageMeta: $("passageMeta"),
+  surahBanner: $("surahBanner"), basmala: $("basmala"), pageNumber: $("pageNumber"),
   nextPhase: $("nextPhase"), restartPhase: $("restartPhaseBtn"),
   switchPhase: $("switchPhaseBtn"), timer: $("timer"),
   log: $("sessionLog"), logEmpty: $("logEmpty")
@@ -505,6 +555,14 @@ function resetSession(){
   if (typeof resetTimer === "function") resetTimer();
   els.banner.style.display = "none";
 }
+function makeAyahMark(ayah){
+  // علامة زخرفية فقط: ليست كلمة مطلوبة النطق ولا تدخل في التتبع
+  const mark = document.createElement("span");
+  mark.className = "ayah-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = arNum(ayah);
+  return mark;
+}
 function buildMushafDom(){
   els.mushaf.innerHTML = "";
   S.wordEls = [];
@@ -513,10 +571,8 @@ function buildMushafDom(){
   let currentAyah = -1;
   S.words.forEach((w, idx) => {
     if (w.ayah !== currentAyah && currentAyah !== -1){
-      const mark = document.createElement("span");
-      mark.className = "ayah-mark";
-      mark.textContent = "﴿" + arNum(currentAyah) + "﴾ ";
-      els.mushaf.appendChild(mark);
+      els.mushaf.appendChild(makeAyahMark(currentAyah));
+      els.mushaf.appendChild(document.createTextNode(" "));
     }
     currentAyah = w.ayah;
     const span = document.createElement("span");
@@ -526,12 +582,7 @@ function buildMushafDom(){
     els.mushaf.appendChild(document.createTextNode(" "));
     S.wordEls.push(span);
   });
-  if (currentAyah !== -1){
-    const mark = document.createElement("span");
-    mark.className = "ayah-mark";
-    mark.textContent = "﴿" + arNum(currentAyah) + "﴾";
-    els.mushaf.appendChild(mark);
-  }
+  if (currentAyah !== -1) els.mushaf.appendChild(makeAyahMark(currentAyah));
 }
 
 // ===== العرض =====
@@ -547,6 +598,14 @@ function render(){
   setText("meta", els.passageMeta,
     "الآيات " + arNum(S.from) + "–" + arNum(S.to) +
     (curForHead && curForHead.page ? " · صفحة " + arNum(curForHead.page) : ""));
+  setText("banner", els.surahBanner, "۞ سورة " + SURAHS[S.surah - 1][0] + " ۞");
+  setText("pageNumber", els.pageNumber,
+    curForHead && curForHead.page ? "— " + arNum(curForHead.page) + " —" : "");
+  const basmalaDisplay = (S.from === 1 && S.surah !== 1 && S.surah !== 9) ? "block" : "none";
+  if (S.renderCache.basmala !== basmalaDisplay){
+    S.renderCache.basmala = basmalaDisplay;
+    els.basmala.style.display = basmalaDisplay;
+  }
   setText("total", els.total, arNum(st.total) + "/" + arNum(TOTAL_TARGET));
   setText("batch", els.batch, "الدفعة " + arNum(Math.min(8, Math.floor(st.total / BATCH_SIZE) + 1)) + " من " + arNum(8));
   setText("phase", els.phase, (memory ? "من المحفوظ " : "نظري ") + arNum(st.batch) + "/" + arNum(BATCH_SIZE));
