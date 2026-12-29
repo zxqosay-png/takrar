@@ -105,15 +105,28 @@
     background:rgba(217,45,32,.20); border-bottom:3px solid var(--red);
   }
   #mushaf .w.hint{background:rgba(245,179,1,.35); color:#6b4e00; font-weight:700}
-  /* علامة نهاية آية دائرية مزخرفة برقم الآية كما في مصحف المدينة */
+  /* علامة نهاية الآية ۝ وبداخلها رقمها بالأرقام العربية المشرقية: ۝١ */
   #mushaf .ayah-mark{
-    display:inline-flex; align-items:center; justify-content:center;
-    min-width:1.45em; height:1.45em; padding:0 .18em; margin:0 .14em;
-    border:1.5px solid #b9975b; border-radius:999px; background:#fdf3d7;
-    color:#7a5c14; font-family:"Amiri","Traditional Arabic",serif;
-    font-size:.5em; font-weight:700; line-height:1; vertical-align:middle;
+    display:inline-grid; place-items:center;
+    width:1.08em; height:1.08em; margin:0 .1em;
+    color:#a07d2c; line-height:1; vertical-align:-.22em;
     white-space:nowrap; user-select:none;
   }
+  #mushaf .ayah-mark > span{grid-area:1/1; display:block; text-align:center}
+  #mushaf .ayah-mark-symbol{
+    /* خط المستخدم لا يحتوي ۝ (U+06DD)، فتُرسم العلامة وحدها بالخط الاحتياطي */
+    font-family:"Amiri Quran","Amiri","Traditional Arabic",serif;
+    font-size:.98em; line-height:1; color:#b9975b;
+  }
+  #mushaf .ayah-mark-num{
+    font-family:"KFGQPC Uthman Taha Naskh","Amiri Quran","Amiri","Traditional Arabic",serif;
+    font-size:.36em; font-weight:700; line-height:1; color:#6b4e00;
+    transform:translateY(.03em);
+  }
+  #mushaf .ayah-mark.two-digit{width:1.22em}
+  #mushaf .ayah-mark.two-digit .ayah-mark-num{font-size:.32em}
+  #mushaf .ayah-mark.three-digit{width:1.38em}
+  #mushaf .ayah-mark.three-digit .ayah-mark-num{font-size:.27em}
   #status{text-align:center; font-size:16px; color:var(--muted); min-height:26px; margin:2px 0 8px}
   #status.error{color:var(--red)}
   #loadError{ display:none; text-align:center; color:var(--red); font-size:16px; padding:8px 0 2px; }
@@ -625,11 +638,20 @@ function resetSession(){
   els.banner.style.display = "none";
 }
 function makeAyahMark(ayah){
-  // علامة زخرفية فقط: ليست كلمة مطلوبة النطق ولا تدخل في التتبع
+  // علامة نهاية الآية ۝ وبداخلها رقمها (۝١) — زخرفية فقط:
+  // ليست كلمة مطلوبة النطق ولا تدخل في التتبع ولا يكشفها التغشيش،
+  // وتبقى ظاهرة في مرحلة المحفوظ كما في المصحف
   const mark = document.createElement("span");
-  mark.className = "ayah-mark";
+  mark.className = "ayah-mark" + (ayah >= 100 ? " three-digit" : ayah >= 10 ? " two-digit" : "");
   mark.setAttribute("aria-hidden", "true");
-  mark.textContent = arNum(ayah);
+  const symbol = document.createElement("span");
+  symbol.className = "ayah-mark-symbol";
+  symbol.textContent = "۝";
+  const num = document.createElement("span");
+  num.className = "ayah-mark-num";
+  num.textContent = arNum(ayah);
+  mark.appendChild(symbol);
+  mark.appendChild(num);
   return mark;
 }
 function buildMushafDom(){
