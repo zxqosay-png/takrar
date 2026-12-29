@@ -323,6 +323,61 @@ function wordMatch(a, b){
   const allowed = maxLen >= 8 ? 2 : (maxLen >= 4 ? 1 : 0);
   return allowed > 0 && editDistance(a, b) <= allowed;
 }
+// كلمة منطوقة حقيقية؟ علامات الوقف والترقيم والرموز المنفردة ليست كلمات
+function cleanToken(tok){
+  return String(tok || "").replace(/[ۖ-ۭ۞۩۠-ۤ٭۝﴿﴾()«».,،؛؟!:"'ـ]/g, "");
+}
+function isSpokenWord(w){
+  return !!(w && w.norm && /[ء-ي]/.test(w.text || w.norm));
+}
+// أول كلمة حقيقية عند الموضع أو بعده (للتغشيش: لا يكشف علامة وقف أبدًا)
+function nextHintIndex(words, pos){
+  for (let i = Math.max(0, pos); i < words.length; i++){
+    if (isSpokenWord(words[i])) return i;
+  }
+  return -1;
+}
+// أحكام النون الساكنة والتنوين: إخفاء وإقلاب وإدغام
+const IKHFA_LETTERS = "تثجدذزسشصضطظفقك";
+const IDGHAM_LETTERS = "يرملون";
+function hasTanwin(w){ return /[ًٌٍ]/.test((w && w.text) || ""); }
+function endsNunSakinah(w){
+  if (!w || !w.norm.endsWith("ن")) return false;
+  const text = w.text || "";
+  // نون أخيرة بلا حركة عليها (قد تحمل سكونًا أو علامة صغيرة)
+  return /ن(?![َُِ])[^ء-ي]*$/.test(text) || !text;
+}
+// هل تقع الكلمة قبل حرف إخفاء/إقلاب/إدغام؟ عندها لا نعاقب صورة كتابة المتعرف
+function tajweedBoundary(w, next){
+  if (!w || !next || !next.norm) return false;
+  if (!hasTanwin(w) && !endsNunSakinah(w)) return false;
+  const first = next.norm[0];
+  return IKHFA_LETTERS.includes(first) || IDGHAM_LETTERS.includes(first) || first === "ب";
+}
+// صور كتابة محتملة للكلمة عند تحقيق النون/التنوين تجويديًا
+function tajweedVariants(w, next){
+  if (!tajweedBoundary(w, next)) return [];
+  const norm = w.norm, out = new Set();
+  if (hasTanwin(w)){
+    const stem = norm.endsWith("ا") ? norm.slice(0, -1) : norm;
+    // التنوين قد يُكتب نونًا أو ميمًا (إقلاب/إخفاء) أو يُحذف أو يدمج
+    out.add(stem); out.add(stem + "ن"); out.add(stem + "م");
+    out.add(norm + "ن"); out.add(norm + "م");
+  }
+  if (endsNunSakinah(w)){
+    const stem = norm.slice(0, -1);
+    // الإخفاء: نون ضعيفة قد تُحذف أو تُكتب ميمًا/ياءً/غنة،
+    // والإقلاب قبل الباء تُنطق ميمًا، والإدغام تذوب في الحرف التالي
+    out.add(stem);
+    out.add(stem + "م"); out.add(stem + "ي"); out.add(stem + "غ");
+    out.add(stem + next.norm[0]);
+    out.add(norm.slice(0, -1) + "م");
+  }
+  return Array.from(out).filter(Boolean);
+}
+function tajweedWordMatch(t, w, next){
+  return tajweedVariants(w, next).some(v => t === v || wordMatch(t, v));
+}
 // مطابقة صارمة لقرارات التخطي والتصحيح حتى لا نعلّم خطأً بالظن
 function strictMatch(a, b){
   if (!a || !b) return false;
@@ -376,27 +431,40 @@ function feedToken(st, raw){
   }
   // إعادة الكلمة السابقة (للتصحيح أو الوقف) لا تقدّم الموضع
   if (pos > 0 && !wordMatch(t, W[pos].norm) && strictMatch(t, W[pos - 1].norm)) return;
-  // كلمتان مدمجتان في نطق واحد (إدغام ونحوه)
+  // كلمتان مدمجتان في نطق واحد (إدغام وإخفاء وإقلاب ونحوها)
   if (pos + 1 < W.length){
     const merged = W[pos].norm + W[pos + 1].norm;
-    const mergedIdgham = merged.replace(/ن(?=[يوملرب])/, "");
-    if (t === merged || t === mergedIdgham) { advance(st, 2); return; }
+    const mergedVariants = new Set([merged,
+      merged.replace(/ن(?=[يرملونبتثجدذزسشصضطظفقك])/, ""),
+      merged.replace(/ن(?=[بتثجدذزسشصضطظفقك])/, "م"),
+      merged.replace(/ن(?=[يو])/, "ي")]);
+    for (const v of tajweedVariants(W[pos], W[pos + 1])){
+      mergedVariants.add(v + W[pos + 1].norm);
+    }
+    for (const v of mergedVariants){
+      if (t === v || (t.length >= v.length - 2 && wordMatch(t, v))){
+        advance(st, 2); return;
+      }
+    }
   }
-  // الكلمة الحالية
-  if (wordMatch(t, W[pos].norm)){
+  // الكلمة الحالية (مع مراعاة أحكام النون الساكنة والتنوين)
+  if (wordMatch(t, W[pos].norm) ||
+      (pos + 1 < W.length && tajweedWordMatch(t, W[pos], W[pos + 1]))){
     st.mistakes.delete(pos);
     advance(st, 1);
     return;
   }
   // تخطّي كلمة أو كلمتين ثم التكملة: هنا فقط يظهر الأحمر
   if (pos + 1 < W.length && strictMatch(t, W[pos + 1].norm)){
-    flagMistake(st, pos);
+    // إن كانت الكلمة منتهية بنون ساكنة/تنوين قبل حرف إخفاء أو إقلاب أو
+    // إدغام، فقد ذاب صوتها في التالية تجويديًا؛ ليس هذا دليل تخطٍّ واضح
+    if (!tajweedBoundary(W[pos], W[pos + 1])) flagMistake(st, pos);
     advance(st, 2);
     return;
   }
   if (pos + 2 < W.length && strictMatch(t, W[pos + 2].norm)){
-    flagMistake(st, pos);
-    flagMistake(st, pos + 1);
+    if (!tajweedBoundary(W[pos], W[pos + 1])) flagMistake(st, pos);
+    if (!tajweedBoundary(W[pos + 1], W[pos + 2])) flagMistake(st, pos + 1);
     advance(st, 3);
     return;
   }
@@ -507,9 +575,12 @@ function buildWords(ayahs, surah, from, to){
       if (head === "بسم الله الرحمن الرحيم") tokens = tokens.slice(4);
     }
     for (const tok of tokens){
-      const norm = normalizeWord(tok);
-      if (!norm) continue; // علامات وقف منفردة ونحوها
-      words.push({ text: tok, norm, ayah: ayah.numberInSurah, page: ayah.page || 0 });
+      // نجرّد الكلمة من علامات الوقف والترقيم الملتصقة بها،
+      // ونتجاوز أي رمز منفرد ليس كلمة منطوقة
+      const text = cleanToken(tok);
+      const norm = normalizeWord(text);
+      if (!norm || !/[ء-ي]/.test(text)) continue;
+      words.push({ text, norm, ayah: ayah.numberInSurah, page: ayah.page || 0 });
     }
   }
   return words;
@@ -636,7 +707,8 @@ function render(){
   });
 
   // زر التغشيش: مرة واحدة في كل صفحة في كل دورة، وفي مرحلة المحفوظ فقط
-  const cur = S.words[Math.min(st.pos, S.words.length - 1)];
+  const hintPos = nextHintIndex(S.words, st.pos);
+  const cur = hintPos >= 0 ? S.words[hintPos] : null;
   const hintKey = cur ? (st.total + ":" + cur.page) : "";
   const hintAvailable = memory && !st.finished && cur && !S.hintUsed.has(hintKey);
   if (els.hint.disabled === hintAvailable) els.hint.disabled = !hintAvailable;
@@ -840,12 +912,14 @@ els.mic.addEventListener("click", () => {
 els.hint.addEventListener("click", () => {
   const st = S.view || S.base;
   if (!st || st.phase !== "memory" || st.finished) return;
-  const cur = S.words[Math.min(st.pos, S.words.length - 1)];
-  if (!cur) return;
+  // التغشيش يكشف الكلمة الحقيقية التالية فقط، متجاوزًا علامات الوقف والترقيم
+  const idx = nextHintIndex(S.words, st.pos);
+  if (idx < 0) return;
+  const cur = S.words[idx];
   const key = st.total + ":" + cur.page;
   if (S.hintUsed.has(key)) return;
   S.hintUsed.add(key);
-  S.hintIdx = Math.min(st.pos, S.words.length - 1);
+  S.hintIdx = idx;
   S.hintTotal = st.total;
   render();
 });
